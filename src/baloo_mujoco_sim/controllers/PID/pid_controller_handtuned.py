@@ -53,31 +53,31 @@ except ImportError:
 HANDTUNED_PID_PARAMS = {
     # ── Shoulder / Proximal Joint (J0): Main squeezing authority ──
     'left_j0': {
-        'kp': 100.0, 'ki': 10.0, 'kd': 5.0,
+        'kp': 0.0, 'ki': 0.0, 'kd': 0.0,
         'threshold': 0.05, 'correction_max': 149.0,
     },
     'right_j0': {
-        'kp': 100.0, 'ki': 10.0, 'kd': 5.0,
+        'kp': 0.0, 'ki': 0.0, 'kd': 0.0,
         'threshold': 0.05, 'correction_max': 149.0,
     },
 
     # ── Elbow / Middle Joint (J1): Contact wrapping around box ──
     'left_j1': {
-        'kp': 120.0, 'ki': 8.0, 'kd': 4.0,
+        'kp': 0.0, 'ki': 0.0, 'kd': 0.0,
         'threshold': 0.05, 'correction_max': 149.0,
     },
     'right_j1': {
-        'kp': 120.0, 'ki': 8.0, 'kd': 4.0,
+        'kp': 0.0, 'ki': 0.0, 'kd': 0.0,
         'threshold': 0.05, 'correction_max': 149.0,
     },
 
     # ── Wrist / Distal Joint (J2): Fine tip closure (keep lower to avoid pop-out) ──
     'left_j2': {
-        'kp': 40.0, 'ki': 2.0, 'kd': 2.0,
+        'kp': 0.0, 'ki': 0.0, 'kd': 0.0,
         'threshold': 0.03, 'correction_max': 30.0,
     },
     'right_j2': {
-        'kp': 40.0, 'ki': 2.0, 'kd': 2.0,
+        'kp': 0.0, 'ki': 0.0, 'kd': 0.0,
         'threshold': 0.03, 'correction_max': 30.0,
     },
 }
