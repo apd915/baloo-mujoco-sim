@@ -152,9 +152,10 @@ def run_handtuned_pid():
     while not done and step < MAX_STEPS:
         model = env.unwrapped.model
         data  = env.unwrapped.data
+        current_z = get_box_position(model, data)[2]
         
-        # Policy step (calculates slip velocity automatically from obs)
-        action, _ = policy.predict(obs)
+        # Policy step (1-to-1 match with Optuna PID evaluation)
+        action, _ = policy.predict(obs, exact_box_z=current_z)
         obs, reward, terminated, truncated, info = env.step(action)
         env.render()
         done = terminated or truncated
