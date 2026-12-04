@@ -32,7 +32,7 @@ import baloo_mujoco_sim
 
 # Optional LHS sample loader
 try:
-    sys.path.insert(0, '/home/radlab/baloo-ws/baloo-gym/paper_data/perturbations')
+    sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parents[5] / 'baloo-gym' / 'paper_data' / 'perturbations'))
     from policy_eval_under_perturbations import load_or_generate_lhs_samples
     HAS_LHS = True
 except ImportError:
