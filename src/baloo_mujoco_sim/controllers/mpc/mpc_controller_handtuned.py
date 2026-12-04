@@ -24,10 +24,12 @@ from scipy.spatial.transform import Rotation as R
 
 from baloo_gym.envs.baloo_v9 import BalooV9
 from baloo_gym.policies.open_loop_hugger import OpenLoopHuggerPolicy
+from pathlib import Path
 from baloo_mujoco_sim.utils.baloo_mj_api import (
     get_box_position, get_box_quat,
     set_elevator_cmd, set_joint_pressure_commands,
 )
+from baloo_mujoco_sim.utils.pressure_diagnostics import PressureMonitor
 import baloo_mujoco_sim
 
 # Optional LHS sample loader
@@ -73,12 +75,14 @@ if HAS_LHS and len(sys.argv) > 1 and sys.argv[1].isdigit():
     OBJECT_MASS = _m
     OBJECT_XPOS = _xp
     OBJECT_ZROT = np.degrees(_r)
+    BOX_TAG = f"box{_idx}"
     print(f"[Hand-Tuned MPPI] Using LHS box {_idx}: size=({_x:.3f},{_y:.3f},{_z:.3f}) mass={_m:.1f}kg xpos={_xp:.3f} zrot={OBJECT_ZROT:.1f}°")
 else:
     OBJECT_SIZE = (0.3, 0.3, 0.8)
     OBJECT_MASS = 3.0
     OBJECT_XPOS = 0.0
     OBJECT_ZROT = 0.0
+    BOX_TAG = "default"
     print("[Hand-Tuned MPPI] Using default test box: size=(0.3, 0.3, 0.8), mass=3.0kg")
 
 _worker_model = None
@@ -202,66 +206,77 @@ def run_handtuned_mpc():
         (OBJECT_SIZE, OBJECT_MASS, OBJECT_XPOS, OBJECT_ZROT, MAX_STEPS)
     )
 
+    monitor = PressureMonitor()
     print("[Phase 1] Executing open-loop approach and pre-grasp...")
     step = 0
-    while nom_policy.state != "LIFT" and step < MAX_STEPS:
-        a, _ = nom_policy.predict(obs)
-        obs, _, terminated, truncated, _ = env.step(a)
-        env.render()
-        step += 1
-        if terminated or truncated:
-            break
-
-    print(f"[Phase 2] Handing off to Hand-Tuned MPPI at step {step} (State: LIFT)...")
-    nominal_actions = nominal_future.get()
-    nominal_thread_pool.close()
-
-    print(f"MPPI Configuration: K={N_SAMPLES}, H={HORIZON}, Sigma={SIGMA}, Lambda={LAMBDA_TEMP}, W_Guide={W_GUIDE}, W_Height={W_HEIGHT}")
-    print("-" * 75)
-
-    done = False
-    rng = np.random.default_rng(42)
-    t0 = time.time()
-    initial_z = get_box_position(env.unwrapped.model, env.unwrapped.data)[2]
-
-    with pool:
-        while not done and step < MAX_STEPS:
-            model = env.unwrapped.model
-            data  = env.unwrapped.data
-
-            state_size = mujoco.mj_stateSize(model, mujoco.mjtState.mjSTATE_FULLPHYSICS)
-            data_state = np.zeros(state_size)
-            mujoco.mj_getState(model, data, data_state, mujoco.mjtState.mjSTATE_FULLPHYSICS)
-
-            t_end      = min(step + HORIZON, len(nominal_actions))
-            nom_window = nominal_actions[step:t_end]
-
-            perturbations = rng.normal(0, SIGMA, size=(N_SAMPLES, len(nom_window), 13))
-            candidates    = nom_window[None] + perturbations
-
-            args    = [(data_state, candidates[i], nom_window, step) for i in range(N_SAMPLES)]
-            costs   = np.array(pool.map(rollout_worker, args))
-
-            weights = np.exp(-(costs - costs.min()) / LAMBDA_TEMP)
-            weights /= weights.sum()
-            best_action = np.sum(weights[:, None] * candidates[:, 0, :], axis=0)
-
-            obs, reward, terminated, truncated, info = env.step(best_action)
+    try:
+        while nom_policy.state != "LIFT" and step < MAX_STEPS:
+            a, _ = nom_policy.predict(obs)
+            obs, _, terminated, truncated, _ = env.step(a)
+            monitor.record(env.unwrapped.model, env.unwrapped.data, phase=nom_policy.state)
             env.render()
-            done = terminated or truncated
             step += 1
+            if terminated or truncated:
+                break
 
-            current_z = get_box_position(model, data)[2]
-            delta_z = current_z - initial_z
+        print(f"[Phase 2] Handing off to Hand-Tuned MPPI at step {step} (State: LIFT)...")
+        nominal_actions = nominal_future.get()
+        nominal_thread_pool.close()
 
-            if step % 5 == 0:
-                print(f"Step {step:4d} | Box z={current_z:.3f}m (Δz={delta_z:+.3f}m) | MinCost={costs.min():6.2f} | ElevCmd={best_action[0]:.2f}")
+        print(f"MPPI Configuration: K={N_SAMPLES}, H={HORIZON}, Sigma={SIGMA}, Lambda={LAMBDA_TEMP}, W_Guide={W_GUIDE}, W_Height={W_HEIGHT}")
+        print("-" * 75)
 
-    print("-" * 75)
-    final_z = get_box_position(env.unwrapped.model, env.unwrapped.data)[2]
-    is_success = (final_z - initial_z) >= 0.5
-    print(f"Result: {'SUCCESS (+0.5m lift reached!)' if is_success else 'FAILED'} | Final Box z={final_z:.3f}m | Total Steps={step}")
-    env.close()
+        done = False
+        rng = np.random.default_rng(42)
+        t0 = time.time()
+        initial_z = get_box_position(env.unwrapped.model, env.unwrapped.data)[2]
+
+        with pool:
+            while not done and step < MAX_STEPS:
+                model = env.unwrapped.model
+                data  = env.unwrapped.data
+
+                state_size = mujoco.mj_stateSize(model, mujoco.mjtState.mjSTATE_FULLPHYSICS)
+                data_state = np.zeros(state_size)
+                mujoco.mj_getState(model, data, data_state, mujoco.mjtState.mjSTATE_FULLPHYSICS)
+
+                t_end      = min(step + HORIZON, len(nominal_actions))
+                nom_window = nominal_actions[step:t_end]
+
+                perturbations = rng.normal(0, SIGMA, size=(N_SAMPLES, len(nom_window), 13))
+                candidates    = nom_window[None] + perturbations
+
+                args    = [(data_state, candidates[i], nom_window, step) for i in range(N_SAMPLES)]
+                costs   = np.array(pool.map(rollout_worker, args))
+
+                weights = np.exp(-(costs - costs.min()) / LAMBDA_TEMP)
+                weights /= weights.sum()
+                best_action = np.sum(weights[:, None] * candidates[:, 0, :], axis=0)
+
+                obs, reward, terminated, truncated, info = env.step(best_action)
+                monitor.record(model, data, phase="MPPI")
+                env.render()
+                done = terminated or truncated
+                step += 1
+
+                current_z = get_box_position(model, data)[2]
+                delta_z = current_z - initial_z
+
+                if step % 5 == 0:
+                    print(f"Step {step:4d} | Box z={current_z:.3f}m (Δz={delta_z:+.3f}m) | MinCost={costs.min():6.2f} | ElevCmd={best_action[0]:.2f}")
+
+        print("-" * 75)
+        final_z = get_box_position(env.unwrapped.model, env.unwrapped.data)[2]
+        is_success = (final_z - initial_z) >= 0.5
+        print(f"Result: {'SUCCESS (+0.5m lift reached!)' if is_success else 'FAILED'} | Final Box z={final_z:.3f}m | Total Steps={step}")
+    finally:
+        monitor.print_summary(controller_label=f"Hand-Tuned MPPI ({BOX_TAG})")
+        hist_path = Path(__file__).resolve().parents[5] / "evaluation_results" / "handtuned_plots" / f"mppi_{BOX_TAG}_pressure_hist.png"
+        monitor.save_histogram(
+            hist_path,
+            title=f"Chamber Pressure Distribution — Hand-Tuned MPPI ({BOX_TAG}, {OBJECT_MASS:.1f} kg)",
+        )
+        env.close()
 
 if __name__ == '__main__':
     run_handtuned_mpc()
