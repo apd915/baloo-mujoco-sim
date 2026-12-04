@@ -172,15 +172,17 @@ python -m baloo_mujoco_sim.controllers.mpc.mpc_controller_handtuned 336    # Rot
 
 ## 6. Quantitative Batch Validation (Statistical Verification)
 
-Once your visual checks succeed on individual boxes, verify statistical generalization across a headless batch of 20 LHS trials:
+Once your visual checks succeed on individual boxes, verify statistical generalization across a headless batch of 20 LHS trials. Add `--no_save` during tuning iterations to print results to the terminal only (forcing a fresh run without using cached `summary.json` files or writing CSVs, plots, and videos):
 
 ```bash
-# Evaluate Hand-Tuned PID across 20 LHS boxes:
-python evaluate_unified.py --controller pid --percentile p99 --condition nopert --num_trials 20
+# Evaluate Hand-Tuned PID across 20 LHS boxes (terminal-only):
+python evaluate_unified.py --controller pid --percentile p99 --condition nopert --num_trials 20 --no_save
 
-# Evaluate Hand-Tuned MPPI across 20 LHS boxes:
-python evaluate_unified.py --controller mppi --percentile p99 --condition nopert --num_trials 20
+# Evaluate Hand-Tuned MPPI across 20 LHS boxes (terminal-only):
+python evaluate_unified.py --controller mppi --percentile p99 --condition nopert --num_trials 20 --no_save
 ```
+
+Omit `--no_save` whenever you want to persist `trials.csv`, `summary.json`, histograms, and videos under `evaluation_results/unified/`.
 
 The evaluator runs headlessly in parallel across CPU cores and prints an immediate scoreboard:
 * **Success Rate (%)** (Goal: $>85\%$)
